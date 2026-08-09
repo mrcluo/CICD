@@ -1,4 +1,4 @@
-# Mini App
+# CICD
 
 Prisma + PostgreSQL + React + Node.js 全栈示例项目，支持 Docker Compose 本地/生产运行，以及 GitHub Actions CI/CD 自动部署到云服务器。
 
@@ -7,7 +7,7 @@ Prisma + PostgreSQL + React + Node.js 全栈示例项目，支持 Docker Compose
 ## 目录结构
 
 ```
-mini-app/  # github 项目名改为 CICD
+CICD/
 ├── .github/
 │   └── workflows/
 │       └── deploy.yml          # CI/CD：push 到 master 后 SSH 触发云服务器部署
@@ -87,9 +87,9 @@ mini-app/  # github 项目名改为 CICD
 ```
 浏览器 → localhost:80
            ↓
-    mini-app-web (Nginx + 前端静态文件)
+    cicd-web (Nginx + 前端静态文件)
            ↓ /api 代理
-    mini-app-api (Node + Express + Prisma)
+    cicd-api (Node + Express + Prisma)
            ↓
     postgres (PostgreSQL 数据库)
 
@@ -100,8 +100,8 @@ nginx:alpine    → 用来 run web
 | 镜像                  | 类型       | 干什么                                     | 来源                                                  |
 | --------------------- | ---------- | ------------------------------------------ | ----------------------------------------------------- |
 | `postgres:16-alpine`  | 运行时镜像 | 跑 PostgreSQL，持久化业务数据              | `docker-compose.yml` 中 `db.image`                    |
-| `mini-app-api:latest` | 应用镜像   | Node 后端，提供 `/users` 等 API            | `docker-compose.yml` → `backend/Dockerfile`           |
-| `mini-app-web:latest` | 应用镜像   | Nginx 托管前端静态文件，反代 `/api`        | `docker-compose.yml` → `frontend/Dockerfile`          |
+| `cicd-api:latest` | 应用镜像   | Node 后端，提供 `/users` 等 API            | `docker-compose.yml` → `backend/Dockerfile`           |
+| `cicd-web:latest` | 应用镜像   | Nginx 托管前端静态文件，反代 `/api`        | `docker-compose.yml` → `frontend/Dockerfile`          |
 | `node:20-alpine`      | 基础镜像   | 提供 Node.js 环境，供 api 运行及前端 build | `backend/Dockerfile`、`frontend/Dockerfile` 的 `FROM` |
 | `nginx:alpine`        | 基础镜像   | 提供 Nginx，作为 web 最终运行环境          | `frontend/Dockerfile` 多阶段构建的最终 `FROM`         |
 
@@ -128,7 +128,7 @@ nginx:alpine    → 用来 run web
 
 ```bash
 # 进入项目根目录
-cd mini-app
+cd CICD
 
 # 构建并启动三个容器
 docker compose up -d --build
@@ -149,7 +149,7 @@ git init
 git add .
 git commit -m "init: react + node + prisma"
 git branch -M master
-git remote add origin git@github.com:你的用户名/mini-app.git
+git remote add origin git@github.com:你的用户名/CICD.git
 git push -u origin master
 ```
 
@@ -334,7 +334,7 @@ GitHub Actions SSH 连服务器 → 执行 deploy.sh
 
 ```bash
 # Windows 先启动 Docker Desktop
-cd mini-app
+cd CICD
 docker compose up -d --build
 # 浏览器 → http://localhost
 ```
@@ -348,9 +348,9 @@ docker compose up -d --build
 ```bash
 git init
 git add .
-git commit -m "init: mini-app"
+git commit -m "init: CICD"
 git branch -M master
-git remote add origin git@github.com:你的用户名/mini-app.git
+git remote add origin git@github.com:你的用户名/CICD.git
 git push -u origin master
 ```
 
@@ -360,7 +360,7 @@ git push -u origin master
 
 ### 阶段三：云服务器安装 Docker 并部署
 
-**环境：** 阿里云 ECS · Ubuntu 22.04 · 项目克隆到 `/opt/CICD`（目录名可自定义，与 `mini-app` 等价）。
+**环境：** 阿里云 ECS · Ubuntu 22.04 · 项目克隆到 `/opt/CICD`。
 
 ```bash
 # 1. 安装 Docker（阿里云 apt 源）
@@ -371,7 +371,7 @@ git push -u origin master
 
 # 3. 克隆并启动
 cd /opt
-git clone https://github.com/你的用户名/mini-app.git CICD
+git clone https://github.com/你的用户名/CICD.git
 chmod +x /opt/CICD/deploy.sh
 cd /opt/CICD
 docker compose up -d --build
@@ -452,21 +452,21 @@ echo "deploy ok $(date)"
 ##### 步骤 1：生成交部署专用 SSH 密钥（本机 Windows 执行）
 
 ```bash
-ssh-keygen -t ed25519 -f ~/.ssh/mini_app_deploy -N ""
+ssh-keygen -t ed25519 -f ~/.ssh/CICD_deploy -N ""
 ```
 
 会生成两个文件：
 
 | 文件 | 放哪里 |
 | ---- | ------ |
-| `mini_app_deploy.pub`（公钥） | 追加到服务器 `/root/.ssh/authorized_keys` |
-| `mini_app_deploy`（私钥） | 存入 GitHub Secret `SSH_KEY` |
+| `CICD_deploy.pub`（公钥） | 追加到服务器 `/root/.ssh/authorized_keys` |
+| `CICD_deploy`（私钥） | 存入 GitHub Secret `SSH_KEY` |
 
 **把公钥加到服务器：**
 
 ```bash
 # 本机查看公钥
-cat ~/.ssh/mini_app_deploy.pub
+cat ~/.ssh/CICD_deploy.pub
 
 # SSH 登录服务器后追加（把下面整行换成你的公钥内容）
 echo "ssh-ed25519 AAAA...你的公钥..." >> /root/.ssh/authorized_keys
@@ -476,8 +476,8 @@ chmod 600 /root/.ssh/authorized_keys
 **验证密钥是否生效（本机）：**
 
 ```bash
-ssh -i ~/.ssh/mini_app_deploy root@你的公网IP
-# 能免密登录即 OK
+ssh -i ~/.ssh/CICD_deploy root@你的公网IP "echo ok"
+# 输出 ok 且不要求密码即 OK
 ```
 
 #### 步骤 2：GitHub 仓库配置 Secrets
@@ -488,7 +488,7 @@ ssh -i ~/.ssh/mini_app_deploy root@你的公网IP
 | ----------- | -- | ---- |
 | `SSH_HOST` | 云服务器公网 IP | `47.xxx.xxx.xxx` |
 | `SSH_USER` | SSH 用户名 | `root` |
-| `SSH_KEY` | 私钥**全文**（含 `BEGIN` / `END` 行） | 打开 `~/.ssh/mini_app_deploy` 全部复制 |
+| `SSH_KEY` | 私钥**全文**（含 `BEGIN` / `END` 行） | 打开 `~/.ssh/CICD_deploy` 全部复制 |
 | `SSH_PORT` | SSH 端口 | `22` |
 
 #### 步骤 3：确认服务器 deploy.sh 可执行
@@ -531,7 +531,7 @@ git push origin master
 #### 步骤 4：首次 push 触发自动部署（验收用）
 
 ```bash
-# 本地改一行代码，例如 frontend/src/App.jsx 标题改为 "Mini App v2"
+# 本地改一行代码，例如 frontend/src/App.jsx 标题改为 "CICD v2"
 git add .
 git commit -m "test: ci/cd deploy"
 git push origin master
@@ -575,6 +575,241 @@ docker compose ps
                                          ▼
                                 http://公网IP 自动更新
 ```
+
+---
+
+## 数据库与 CI/CD
+
+> 前后端代码走 Git → GitHub Actions → Docker 镜像重建；**数据库实例和数据留在服务器上**，不单独走一条「数据库 CI/CD 流水线」。
+
+### 三样东西别混淆
+
+| 东西 | 是什么 | 存在哪 | 会不会随 `git push` 变 |
+| ---- | ------ | ------ | --------------------- |
+| **schema 定义** | 表长什么样（代码） | Git → 打进 `api` 镜像 | ✅ 每次重建 api 镜像会变 |
+| **Prisma Client** | 后端访问 DB 的生成代码 | `api` 镜像内 `node_modules` | ✅ 随 schema 重新 `generate` |
+| **真实数据** | 用户、业务记录 | 服务器 Docker 卷 `pgdata` | ❌ 不重建，除非手动 `down -v` |
+
+### 部署时数据库发生了什么
+
+```
+git push master
+        ↓
+GitHub Actions SSH → /opt/CICD/deploy.sh
+        ↓
+git pull + docker compose up -d --build
+        ↓
+┌─────────────────────────────────────────────────────────┐
+│  第 1 步：重建 api / web 镜像（在阿里云上 build）         │
+│    COPY prisma/schema.prisma  →  schema 进镜像           │
+│    RUN npx prisma generate    →  生成 @prisma/client     │
+└─────────────────────────────────────────────────────────┘
+        ↓
+┌─────────────────────────────────────────────────────────┐
+│  第 2 步：api 容器重启（Dockerfile CMD 自动执行）         │
+│    npx prisma db push  →  对比 schema，改 PostgreSQL 表结构 │
+│    node src/index.js   →  启动 API                       │
+└─────────────────────────────────────────────────────────┘
+        ↓
+db 容器 + pgdata 卷不动，已有数据保留
+```
+
+> **注意：** 上述 build 和 `db push` **不是**在 GitHub Actions runner 里执行，而是 Actions SSH 触发后，在**云服务器**上由 `docker compose` 和容器启动命令自动完成。
+
+### 相关文件
+
+| 文件 | 作用 |
+| ---- | ---- |
+| `backend/prisma/schema.prisma` | 表结构「图纸」，提交 Git，随代码版本管理 |
+| `backend/Dockerfile` | build 时 `prisma generate`；启动时 `prisma db push && node ...` |
+| `docker-compose.yml` | `db` 服务 + `pgdata` 卷持久化数据 |
+| `deploy.sh` | 只负责 `git pull` + `compose up --build`，不直接操作数据库 |
+
+### Demo：加字段如何自动上线
+
+**1. 本地改 schema（示例：给 User 加 `email`）**
+
+```prisma
+model User {
+  id        Int      @id @default(autoincrement())
+  name      String
+  email     String?  // 新增
+  createdAt DateTime @default(now())
+}
+```
+
+**2. 改后端接口，commit 并 push**
+
+```bash
+git add backend/prisma/schema.prisma backend/src/index.js
+git commit -m "feat: add email to User"
+git push origin master
+```
+
+**3. CI/CD 自动执行后，PostgreSQL 变化**
+
+```sql
+-- db push 前
+id | name  | createdAt
+ 1 | alice | ...
+ 2 | bob   | ...
+
+-- db push 后（老数据还在，新列默认为 NULL）
+id | name  | email | createdAt
+ 1 | alice | NULL  | ...
+ 2 | bob   | NULL  | ...
+```
+
+### `db push` vs `migrate`（迁移）
+
+本项目学习阶段用 **`db push`**（简单直接）：
+
+| | `db push` | `migrate` |
+| -- | --------- | --------- |
+| 命令 | `npx prisma db push` | `npx prisma migrate deploy` |
+| 产物 | 无迁移 SQL 文件，直接改库 | `prisma/migrations/` 下 SQL 进 Git |
+| 适用 | 小项目、原型 | 生产、团队协作、需审计/回滚 |
+| 触发时机 | 容器启动 CMD | 同样在部署时执行 |
+
+### 什么不走 CI/CD
+
+| 内容 | 说明 |
+| ---- | ---- |
+| PostgreSQL 容器 | 一般不因 push 而删除重建 |
+| `pgdata` 卷里的数据 | 持久化在磁盘，部署不会清空 |
+| 单独的数据库部署流水线 | 业内通常没有；schema 变更跟着 api 部署走 |
+
+**危险操作（会删数据）：**
+
+```bash
+docker compose down -v   # ⚠️ 删除 pgdata 卷，数据全没
+```
+
+### 本地开发 vs 线上数据库
+
+| 方式 | 说明 | 建议 |
+| ---- | ---- | ---- |
+| 本地连本地库 | `docker-compose.dev.yml` 起 PostgreSQL，`DATABASE_URL` 指 localhost | ✅ 推荐 |
+| 本地直连线上库 | 能拿到真实数据，但可能误改生产 | ⚠️ 仅个人练手，不推荐 |
+
+本地开发同步 schema：
+
+```bash
+cd backend
+export DATABASE_URL=postgres://app:secret@localhost:5432/appdb
+npx prisma db push
+```
+
+### 业内 vs 本项目（数据库）
+
+对象关系映射（ORM）：用代码定义数据库结构，自动同步到数据库，Prisma 是一个 ORM。
+
+| 操作 | 业内通常怎么做 | 你的项目里 |
+| ---- | -------------- | ---------- |
+| **建库、建表、改表结构** | 用 **迁移工具 / ORM**（代码定义 + 自动同步），不是手敲 SQL，也不是靠 Docker 本身 | **Prisma**：改 `backend/prisma/schema.prisma`，再 `npx prisma db push` 或 `prisma migrate`；线上随 CI/CD 在 api 容器启动时自动 `db push` |
+| **看数据、改数据、调试** | 用 **GUI 客户端**（DBeaver、pgAdmin 等）连数据库 | 本机 **DBeaver** → **SSH 隧道** → 服务器上的 **PostgreSQL 容器**；或 SSH 登录后 `docker exec` + `psql`（命令行） |
+
+> Docker 负责**跑** PostgreSQL 容器，不负责「建表逻辑」；表结构由 **Prisma + schema 文件** 管理，看数据用 **客户端 / psql**，分工与业内一致。
+
+---
+
+## QA 环境与生产环境
+
+### 业内常见做法
+
+| 环境 | 用途 | 典型位置 |
+| ---- | ---- | -------- |
+| **开发 (dev)** | 本机写代码、调试 | 电脑 `localhost` |
+| **测试/QA (staging/qa)** | 联调、验收、测 bug | 独立测试服务器 |
+| **生产 (prod)** | 真实用户访问 | 正式公网服务器 |
+
+```
+开发机 → push → GitHub
+                    │
+         ┌──────────┼──────────┐
+         ▼          ▼          ▼
+      跑测试    qa 分支     master 分支
+                   │            │
+              QA 服务器     生产服务器
+              QA 数据库     生产数据库
+```
+
+要点：
+
+- QA 和生产应是**两套独立环境**（不同服务器 / 不同库 / 不同域名或端口）
+- QA 用来试错，生产对外服务
+- 生产部署常加人工审批；QA 可全自动
+
+### 本项目现状（单台阿里云）
+
+当前配置：**只有一台阿里云 + `master` 分支自动部署**，相当于**没有单独 QA，push 即上生产**。
+
+| 项目 | 现状 |
+| ---- | ---- |
+| 服务器 | 1 台（如 `47.xxx.xxx.xxx`） |
+| 触发分支 | `master` → `.github/workflows/deploy.yml` |
+| 部署路径 | `/opt/CICD` |
+| 环境 | 仅生产 |
+
+**一台机器能否硬拆 QA + 生产？** 技术上可以（不同目录 + 不同端口 + 各自 db 卷），例如：
+
+```
+/opt/CICD-prod  →  80 端口  →  生产
+/opt/CICD-qa    →  8080 端口 →  QA
+```
+
+但不推荐在 2G 小机上这样做：资源争抢、故障不隔离、易搞混配置。**学习阶段建议：本机 Docker 当 QA，阿里云当生产。**
+
+### 不同分支走不同 CI/CD（扩展方案）
+
+业内通常 **qa 和 master 各走一条 workflow** 或同一 workflow 按分支区分：
+
+**方式 A：两个 workflow 文件**
+
+```yaml
+# .github/workflows/deploy-qa.yml
+on:
+  push:
+    branches: [qa]
+# secrets: QA_SSH_HOST, script: /opt/CICD-qa/deploy.sh
+
+# .github/workflows/deploy.yml（现有）
+on:
+  push:
+    branches: [master]
+# secrets: SSH_HOST, script: /opt/CICD/deploy.sh
+```
+
+**方式 B：同一 workflow，按分支选环境**
+
+```yaml
+# 伪代码示意
+if: github.ref == 'refs/heads/qa'    →  SSH_HOST = secrets.QA_SSH_HOST
+if: github.ref == 'refs/heads/master' → SSH_HOST = secrets.SSH_HOST
+```
+
+| 分支 | 常见 CI/CD 行为 |
+| ---- | --------------- |
+| `feature/*` | 只跑测试/构建，不部署 |
+| `qa` / `develop` | 自动部署到 QA |
+| `master` / `main` | 部署到生产（常加审批） |
+
+### 环境对比一览
+
+| 对比项 | QA / 测试 | 生产 (本项目) |
+| ------ | --------- | ------------- |
+| 服务器 | 独立测试机或本机 | 阿里云 ECS |
+| 数据库 | 独立 QA 库 | 服务器 `pgdata` 卷 |
+| 触发 | `qa` 分支 push | `master` 分支 push |
+| 域名/IP | 测试 IP / 8080 | 公网 IP :80 |
+| 数据 | 可随意清库、灌测试数据 | 需备份，慎用 `down -v` |
+
+### 后续扩展 QA 的最小步骤（可选）
+
+1. 本机用 `docker compose up` 或 `docker-compose.dev.yml` 作日常 QA
+2. 或新增 `qa` 分支 + 第二台服务器 + `deploy-qa.yml`
+3. GitHub Secrets 增加 `QA_SSH_HOST` 等，与生产 Secrets 分开
+4. QA、生产各用独立 PostgreSQL，**禁止开发直连生产库**
 
 ---
 
@@ -645,7 +880,7 @@ docker compose up -d --build
 | HTTPS | 用 Nginx + Let's Encrypt 或云厂商免费证书 |
 | 自定义域名 | DNS A 记录指向公网 IP |
 | 日志监控 | `docker compose logs -f` 或接入云监控 |
-| 多环境 | staging / prod 分支 + 不同 deploy workflow |
+| 多环境 | 见上文「QA 环境与生产环境」；staging / prod 分支 + 不同 deploy workflow |
 
 ---
 
@@ -700,6 +935,9 @@ npm run dev
 | GitHub Actions SSH 失败 | 检查 Secrets 私钥格式、authorized_keys、22 端口                                              |
 | 改代码线上未更新        | 看 Actions 是否成功；服务器 `cd /opt/CICD && git log -1`                                   |
 | push 后 Actions 未触发  | 确认 push 到 `master` 分支（workflow 监听 master，见 `deploy.yml`）                          |
+| 部署后表结构未更新      | 看 api 容器日志是否有 `prisma db push` 报错；确认 `schema.prisma` 已 push                     |
+| 部署后数据丢失          | 是否执行过 `docker compose down -v`；正常 deploy 不会删 `pgdata` 卷                         |
+| QA 与生产混淆           | 本项目单台服务器仅作生产；QA 建议用本机 Docker，见「QA 环境与生产环境」                      |
 
 ---
 
