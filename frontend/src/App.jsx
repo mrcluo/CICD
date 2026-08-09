@@ -36,7 +36,7 @@ export default function App() {
 
   return (
     <div className="container">
-      <h1>Mini App</h1>
+      <h1>CICD - 自动部署</h1>
       <p className="subtitle">React + Node.js + Prisma + PostgreSQL</p>
 
       {error && <p className="error">{error}</p>}
