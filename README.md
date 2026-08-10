@@ -120,6 +120,158 @@ nginx:alpine    → 用来 run web
 
 > 技术上可以用单容器 + 多进程（如 supervisord）同时跑 Nginx、Node、PostgreSQL，但生产环境几乎不这么做。本地演示或小 PoC 可能合并，本项目目标是接近真实生产的 CI/CD 流程，因此采用 web + api + db 三分离。
 
+### 核心 Docker 文件说明
+
+项目里与容器化最相关的三个文件分工如下：
+
+```text
+docker-compose.yml          ← 总指挥（起几个容器、怎么连、谁对外暴露端口）
+      │
+      ├── build ./backend  →  backend/Dockerfile   →  cicd-api 镜像
+      ├── build ./frontend →  frontend/Dockerfile  →  cicd-web 镜像
+      └── image postgres   →  官方镜像              →  cicd-db 容器
+```
+
+执行 `docker compose up -d --build` 时：按两个 Dockerfile **构建** api / web 镜像 → 拉取 postgres → 按 compose **启动 3 个容器**并组网。
+
+| 文件 | 管什么 | 不负责什么 |
+| ---- | ------ | ---------- |
+| `docker-compose.yml` | 几个服务、环境变量、卷、端口、启动顺序 | 具体 npm / nginx 构建细节 |
+| `backend/Dockerfile` | 后端怎么装依赖、generate Prisma、启动 API | 80 端口、前端、Nginx |
+| `frontend/Dockerfile` | 前端怎么 build、Nginx 怎么托管静态文件 | 数据库、Prisma db push |
+
+#### 1. `docker-compose.yml` — 编排文件
+
+**作用：** 定义「要跑哪些服务、怎么连、谁先谁后、哪个端口对公网」。
+
+**`db` — 数据库**
+
+```yaml
+db:
+  image: postgres:16-alpine          # 直接用官方镜像，无需 Dockerfile
+  environment: ...                   # 初始化用户 app / 密码 secret / 库 appdb
+  volumes:
+    - pgdata:/var/lib/postgresql/data  # 数据持久化，删容器不删数据
+  healthcheck: ...                   # 就绪检测，通过后才启动 api
+```
+
+**`api` — 后端**
+
+```yaml
+api:
+  build: ./backend                   # 使用 backend/Dockerfile 构建
+  environment:
+    DATABASE_URL: postgres://app:secret@db:5432/appdb  # 主机名 db = 服务名
+  depends_on:
+    db:
+      condition: service_healthy     # 等 db 健康后再启动
+```
+
+- 无 `ports`：3000 **不映射公网**，仅 Docker 内网给 web 访问。
+
+**`web` — 前端入口**
+
+```yaml
+web:
+  build: ./frontend
+  ports:
+    - "80:80"                        # 宿主机 80 → web 容器 80（公网入口）
+  depends_on:
+    - api
+```
+
+- **`80:80` 是公网 IP 能访问项目的直接原因**（还需防火墙放行 80）。
+
+**`volumes: pgdata`** — 声明数据库持久化卷。
+
+> 类比：`docker-compose.yml` 是「开机清单」—— 起 db、api、web，db 先就绪，api 连 db，web 占 80 并依赖 api。
+
+#### 2. `backend/Dockerfile` — 后端镜像
+
+**作用：** 把 Node + Express + Prisma 打成 **`cicd-api`** 镜像。
+
+```dockerfile
+FROM node:20-alpine                 # 基础镜像
+WORKDIR /app
+RUN apk add --no-cache openssl      # Prisma 需要
+
+COPY package*.json ./               # 先复制依赖清单（利用 Docker 缓存）
+COPY prisma ./prisma/
+RUN npm install
+RUN npx prisma generate             # 生成 @prisma/client
+
+COPY . .                            # 再复制 src/ 等源码
+EXPOSE 3000
+CMD ["sh", "-c", "npx prisma db push && node src/index.js"]
+```
+
+| 步骤 | 说明 |
+| ---- | ---- |
+| 先 COPY package / prisma | 依赖不变时复用缓存，构建更快 |
+| `prisma generate` | 构建时生成 ORM 客户端 |
+| `CMD ... db push && node ...` | **每次容器启动**：先同步表结构，再启动 API |
+
+> 公网 IP **不直接读** `/opt/CICD/backend/` 目录；是此 Dockerfile 把代码**打进镜像**，容器跑镜像里的代码。
+
+#### 3. `frontend/Dockerfile` — 前端镜像（多阶段构建）
+
+**作用：** React 构建为静态文件，用 Nginx 托管，打成 **`cicd-web`** 镜像。
+
+**阶段 1 — build（Node 环境编译）**
+
+```dockerfile
+FROM node:20-alpine AS build
+...
+RUN npm run build                   # Vite → 产出 dist/
+```
+
+**阶段 2 — 运行（仅 Nginx + 静态文件）**
+
+```dockerfile
+FROM nginx:alpine
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist /usr/share/nginx/html
+EXPOSE 80
+```
+
+| 点 | 说明 |
+| -- | ---- |
+| 多阶段构建 | 最终镜像不含 node_modules，体积更小 |
+| `nginx.conf` | 决定 `/` 走静态文件、`/api/` 反代到 `api:3000` |
+| `EXPOSE 80` | 配合 compose 的 `80:80` 对外服务 |
+
+**`frontend/nginx.conf` 路由（与 Dockerfile 配合）**
+
+| 访问路径 | 处理方式 |
+| -------- | -------- |
+| `http://公网IP/` | Nginx 返回 `/usr/share/nginx/html`（React） |
+| `http://公网IP/api/users` | 反代到 `http://api:3000/users` |
+
+#### 三者协作：一次请求怎么走
+
+```text
+http://公网IP/
+  → compose ports 80:80
+  → web 容器（frontend/Dockerfile 构建）
+  → nginx.conf location /
+  → 返回 index.html + JS/CSS
+
+http://公网IP/api/users
+  → web 容器 nginx location /api/
+  → api:3000（backend/Dockerfile 构建）
+  → Prisma → db:5432（compose 里的 postgres）
+```
+
+#### 与服务器目录、CI/CD 的关系
+
+| 环节 | 涉及文件 |
+| ---- | -------- |
+| 服务器代码目录 | `/opt/CICD`（含这三个文件） |
+| 自动部署 | `deploy.sh` → `docker compose up -d --build` |
+| 改 API / 数据库连接 | `backend/Dockerfile` + compose 的 `db` / `api` |
+| 改页面路由 / 加 `/ai` 等 | `frontend/nginx.conf` + 可能改 `frontend/Dockerfile` |
+| 改对外端口 | `docker-compose.yml` 的 `web.ports` + 云防火墙 |
+
 ---
 
 ## 部署流程：0 → 1 CI/CD 上云
